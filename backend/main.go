@@ -365,6 +365,7 @@ func (s *Store) exportSettlement(w http.ResponseWriter, id int64) {
 	s.mu.Unlock()
 
 	settledDate := campaign.SettledAt.Format("2006-01-02")
+	settledTime := campaign.SettledAt.Format("2006-01-02 15:04:05")
 	period := fmt.Sprintf("%s 至 %s", campaign.StartDate, campaign.EndDate)
 
 	safeName := strings.Map(func(r rune) rune {
@@ -389,7 +390,7 @@ func (s *Store) exportSettlement(w http.ResponseWriter, id int64) {
 			fmt.Sprintf("%.2f", campaign.QuoteAmount),
 			strconv.FormatInt(campaign.ExecutedQuantity, 10),
 			fmt.Sprintf("%.2f", campaign.SettlementAmount),
-			settledDate,
+			settledTime,
 		},
 	}
 	cw.WriteAll(records)
