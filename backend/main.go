@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -230,6 +231,8 @@ func (s *Store) handleCampaignByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case r.Method == http.MethodGet && action == "export":
+		s.exportSettlement(w, id)
 	case r.Method == http.MethodPut && action == "execution":
 		s.updateExecution(w, r, id)
 	case r.Method == http.MethodPost && action == "settlement":
@@ -343,6 +346,56 @@ func (s *Store) confirmSettlement(w http.ResponseWriter, id int64) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Store) exportSettlement(w http.ResponseWriter, id int64) {
+	s.mu.Lock()
+	item, ok := s.findLocked(id)
+	if !ok {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusNotFound, ErrorResponse{Error: "投放活动不存在"})
+		return
+	}
+	if item.Status != "settled" {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: "活动未结算，无法导出结算单"})
+		return
+	}
+	campaign := *item
+	s.mu.Unlock()
+
+	settledDate := campaign.SettledAt.Format("2006-01-02")
+	period := fmt.Sprintf("%s 至 %s", campaign.StartDate, campaign.EndDate)
+
+	safeName := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '-' {
+			return '_'
+		}
+		return r
+	}, campaign.CampaignName)
+	filename := fmt.Sprintf("%s_%s_结算单.csv", safeName, settledDate)
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Write([]byte{0xEF, 0xBB, 0xBF})
+
+	cw := csv.NewWriter(w)
+	records := [][]string{
+		{"客户名", "渠道", "投放周期", "报价金额", "实际执行量", "结算金额", "结算时间"},
+		{
+			campaign.ClientName,
+			campaign.Channel,
+			period,
+			fmt.Sprintf("%.2f", campaign.QuoteAmount),
+			strconv.FormatInt(campaign.ExecutedQuantity, 10),
+			fmt.Sprintf("%.2f", campaign.SettlementAmount),
+			settledDate,
+		},
+	}
+	cw.WriteAll(records)
+	if err := cw.Error(); err != nil {
+		log.Printf("csv write: %v", err)
+	}
 }
 
 func (s *Store) findLocked(id int64) (*Campaign, bool) {

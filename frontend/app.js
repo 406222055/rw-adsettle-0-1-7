@@ -97,6 +97,7 @@ function renderCampaign(item) {
   executionForm.querySelector("button[type='submit']").disabled = disabled;
   node.querySelector(".settle-btn").disabled = disabled || !item.executedQuantity;
   node.querySelector(".confirm-btn").disabled = item.status !== "settlement_pending";
+  node.querySelector(".export-btn").disabled = item.status !== "settled";
 
   executionForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -130,6 +131,31 @@ function renderCampaign(item) {
       await request(`/api/campaigns/${item.id}/confirm`, { method: "POST", body: "{}" });
       showMessage("结算已确认。");
       await loadCampaigns();
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
+
+  node.querySelector(".export-btn").addEventListener("click", async () => {
+    try {
+      const response = await fetch(`/api/campaigns/${item.id}/export`);
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "导出失败");
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename="(.+?)"/);
+      const downloadName = match ? match[1] : "结算单.csv";
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = downloadName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showMessage("结算单已导出。");
     } catch (error) {
       showMessage(error.message, true);
     }
